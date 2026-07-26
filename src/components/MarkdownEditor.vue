@@ -10,7 +10,7 @@ import {
   type Extension,
   type SelectionRange,
 } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, keymap, drawSelection } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -76,14 +76,14 @@ const editorBaseTheme = EditorView.theme({
     borderRight: "1px solid var(--border)",
   },
   ".cm-activeLine": {
-    backgroundColor: "var(--bg-active)",
+    backgroundColor: "var(--editor-active-line-bg)",
   },
   ".cm-activeLineGutter": {
     backgroundColor: "var(--bg-active)",
     color: "var(--link)",
   },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-    backgroundColor: "rgba(9, 105, 218, 0.25)",
+    backgroundColor: "var(--editor-selection-bg)",
   },
   ".cm-search": {
     backgroundColor: "var(--bg-toolbar)",
@@ -200,6 +200,7 @@ function createEditor() {
       doc: props.modelValue,
       extensions: [
         basicSetup,
+        drawSelection(),
         markdown(),
         search({ top: true }),
         replacePanelTheme,
