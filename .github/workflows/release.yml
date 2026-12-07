@@ -79,13 +79,15 @@ jobs:
 
             ## 下载
 
-            - **Windows**: `.msi` 安装版 / `MD-Reader-*-windows-x64-portable.exe` 绿色便携版
+            - **Windows**: `.msi` 安装版 / `-setup.exe` 安装版（NSIS）/ `MD-Reader-*-windows-x64-portable.exe` 绿色便携版
             - **macOS**: `.dmg` 安装包（实验版，未签名；首次打开右键 → 打开，或 `xattr -dr com.apple.quarantine "MD Reader.app"`）
             - **Linux**: `.AppImage` / `.deb` / `.rpm`（实验版，未签名；AppImage 需先 `chmod +x`）
 
             完整更新日志见仓库 `CHANGELOG.md`。
           releaseDraft: true
           prerelease: false
+          # 三个 job 并发操作同一个 draft release，落败方可能撞上 422，重试几次即可。
+          retryAttempts: 3
           args: ${{ matrix.args }}
 
       - name: Upload portable exe (Windows)
