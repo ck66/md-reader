@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.3.14+mod] - 2026-12-07
+
+基于上游 v0.3.14 重建（rebase），以上游为基线并保留本 fork 的增量。
+
+上游已独立实现此前 fork 的以下能力，故 fork 侧实现改为跟随上游：
+窗口尺寸记忆（`tauri-plugin-window-state`）、「启动时恢复标签页」开关、
+编辑区选中高亮（`drawSelection` + `--editor-selection-bg`）、
+工具栏刷新保持阅读位置、Mermaid 渲染修复。
+
+本版本仍保留的 fork 增量：
+
+### 新增
+- GitHub Actions 全平台自动构建：Windows（`.msi` 安装版 + portable `.exe` 绿色版）/ macOS / Linux，打 tag 即出草稿 Release。
+
+### 修复
+- 工具栏长文件名省略号加固：上游已用 `overflow: hidden` + `text-overflow: ellipsis` 实现截断，本版本额外显式声明 `.filename { min-width: 0 }`，避免后续改动 `overflow` 时省略号失效。
+- 工具栏按钮加 `white-space: nowrap`，窗口变窄时按钮文字不再折行。
+
+### 变更
+- 版本号采用上游 `0.3.14` 的 semver 构建元数据形式 `0.3.14+mod` 以区分上游原版。MSI 要求版本号纯数字，故通过 `bundle.windows.wix.version = "0.3.14.1"` 覆盖（`+mod` 直接给了 MSI 会因 build metadata 非数字而打包失败）。
+
 ## [0.3.14] - 2026-11-10
 
 ### 新增

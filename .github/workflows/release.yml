@@ -83,16 +83,15 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "MD Reader ${{ github.ref_name }}"
           releaseBody: |
-            ## 修复
-
-            - 修复 Mermaid 流程图在 Windows WebView2 中 `<br/>` 标签导致 libxml2 解析报错："Opening and ending tag mismatch" 的问题
-            - `sanitizeMermaidSvg` 改用 `text/html` 解析器 + `outerHTML`，替代 `image/svg+xml` + `XMLSerializer`
+            基于上游 `v0.3.14` 重建的 mod 版本：包含上游 v0.3.14 全部更新，并保留本分支增量（全平台自动构建、工具栏长文件名省略号与按钮不折行）。
 
             ## 下载
 
-            - **Windows**: `.msi` 安装版 / `.exe` 绿色便携版
-            - **macOS**: `.dmg` 安装包（实验版，未签名）
-            - **Linux**: `.AppImage` / `.deb` / `.rpm`（实验版，未签名）
+            - **Windows**: `.msi` 安装版 / `MD-Reader-*-windows-x64-portable.exe` 绿色便携版
+            - **macOS**: `.dmg` 安装包（实验版，未签名；首次打开右键 → 打开，或 `xattr -dr com.apple.quarantine "MD Reader.app"`）
+            - **Linux**: `.AppImage` / `.deb` / `.rpm`（实验版，未签名；AppImage 需先 `chmod +x`）
+
+            完整更新日志见仓库 `CHANGELOG.md`。
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

@@ -1865,10 +1865,11 @@ watch(
   border-bottom: 1px solid var(--shell-toolbar-border);
   background: var(--shell-toolbar-bg);
   user-select: none;
-  overflow: hidden;
 }
 .filename {
   flex: 1 1 auto;
+  /* 显式给 0：即使上游 .filename 的 overflow:hidden 已让 automatic min size 归零，
+     这里再写一次可防止未来改动 overflow 时省略号失效。 */
   min-width: 0;
   font-size: 13px;
   color: var(--shell-filename-color);
