@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "md-reader"
-version = "0.3.14+mod"
+version = "0.3.14+mod2"
 dependencies = [
  "notify",
  "notify-debouncer-mini",

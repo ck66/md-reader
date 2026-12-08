@@ -1,4 +1,4 @@
-name: Release (All Platforms)
+name: Release (Windows / Linux)
 
 on:
   push:
@@ -13,19 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: windows-latest
-            label: windows
-            args: ""
-            rust_targets: ""
-          - platform: macos-latest
-            label: macos
-            args: "--target universal-apple-darwin"
-            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
-          - platform: ubuntu-22.04
-            label: linux
-            args: ""
-            rust_targets: ""
+        platform: [windows-latest, ubuntu-22.04]
 
     runs-on: ${{ matrix.platform }}
 
@@ -56,8 +44,6 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_targets }}
 
       - name: Cache cargo
         uses: swatinem/rust-cache@v2
@@ -75,20 +61,22 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "MD Reader ${{ github.ref_name }}"
           releaseBody: |
-            基于上游 `v0.3.14` 重建的 mod 版本：包含上游 v0.3.14 全部更新，并保留本分支增量（全平台自动构建、工具栏长文件名省略号与按钮不折行）。
+            基于上游 `v0.3.14` 的 mod 版本（`+mod2`）：上游版本未变，这是本分支在其上的第 2 次修改。
+
+            ## 本版修复
+
+            - 编辑模式下切换标签后阅读位置丢失：预览滚到中间 → 进入编辑（位置正确）→ 切到其他标签再切回，编辑器会回到文档开头。现在标签会记住编辑态的视口源码行与光标位置并原样还原；两个编辑态标签互切同样修复。
 
             ## 下载
 
             - **Windows**: `.msi` 安装版 / `-setup.exe` 安装版（NSIS）/ `MD-Reader-*-windows-x64-portable.exe` 绿色便携版
-            - **macOS**: `.dmg` 安装包（实验版，未签名；首次打开右键 → 打开，或 `xattr -dr com.apple.quarantine "MD Reader.app"`）
             - **Linux**: `.AppImage` / `.deb` / `.rpm`（实验版，未签名；AppImage 需先 `chmod +x`）
 
             完整更新日志见仓库 `CHANGELOG.md`。
           releaseDraft: true
           prerelease: false
-          # 三个 job 并发操作同一个 draft release，落败方可能撞上 422，重试几次即可。
+          # 两个 job 并发操作同一个 draft release，落败方可能撞上 422，重试几次即可。
           retryAttempts: 3
-          args: ${{ matrix.args }}
 
       - name: Upload portable exe (Windows)
         if: matrix.platform == 'windows-latest'

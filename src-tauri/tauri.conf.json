@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MD Reader",
-  "version": "0.3.14+mod",
+  "version": "0.3.14+mod2",
   "identifier": "com.mdreader.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -52,7 +52,7 @@
     ],
     "windows": {
       "wix": {
-        "version": "0.3.14.1"
+        "version": "0.3.14.2"
       }
     }
   }
