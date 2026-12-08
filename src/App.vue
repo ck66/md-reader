@@ -102,6 +102,8 @@ const editorRef = ref<{
   goToLine: () => void;
   getTopVisibleLine: () => number;
   scrollToLine: (line: number) => void;
+  getSelectionPos: () => { anchor: number; head: number };
+  restorePosition: (line: number, anchor: number, head: number) => void;
 } | null>(null);
 
 // ---- 未保存/外部变更对话框（promise-based：askUnsaved 挂起调用方直到用户选择） ----
@@ -279,6 +281,9 @@ async function readFileIntoTab(tab: Tab, path: string, hash = "") {
   tab.pendingScrollTop = hash ? 0 : getScroll(path);
   tab.pendingSourceLine = 0;
   tab.scrollTop = tab.pendingScrollTop;
+  tab.editorLine = 0;
+  tab.editorAnchor = -1;
+  tab.editorHead = -1;
   pushRecent(path);
   errorMsg.value = "";
 }
@@ -596,6 +601,10 @@ function toggleEditorMode() {
   // 预览 → 编辑：记下预览当前源码行，编辑器挂载后滚到该行
   const line = getPreviewTopSourceLine();
   tab.pendingSourceLine = 0;
+  tab.editorLine = line;
+  // 预览态没有光标概念：置 -1 让编辑器把光标落到该行行首（与 scrollToLine 一致）
+  tab.editorAnchor = -1;
+  tab.editorHead = -1;
   tab.isEditing = true;
   find.close();
   nextTick(() => editorRef.value?.scrollToLine(line));
@@ -624,13 +633,35 @@ function onRendered() {
   });
 }
 
+/**
+ * 记录编辑态标签的现场：视口顶部源码行 + 光标/选区偏移。
+ *
+ * 编辑器按标签重建（App.vue 上的 :key），新实例停在首行、光标在开头，
+ * 所以离开前必须把这些存回标签，切回时才能原样还原。
+ */
+function captureEditorPosition(tab: Tab) {
+  if (!tab.isEditing || !editorRef.value) return;
+  const line = editorRef.value.getTopVisibleLine();
+  if (!line || line <= 0) return;
+  tab.editorLine = line;
+  const sel = editorRef.value.getSelectionPos();
+  tab.editorAnchor = sel.anchor;
+  tab.editorHead = sel.head;
+}
+
 /** 把当前滚动位置写回标签 + 按路径的历史记录（重开文件可恢复）。 */
 function saveCurrentScroll() {
   const tab = activeTab.value;
-  if (tab && tab.path && viewerEl.value && !tab.isEditing) {
-    tab.scrollTop = viewerEl.value.scrollTop;
-    saveScroll(tab.path, viewerEl.value.scrollTop);
+  if (!tab || !tab.path) return;
+  if (tab.isEditing) {
+    // 编辑态没有像素意义上的阅读区滚动（视口在 CodeMirror 里），改记
+    // 顶部可见源码行 + 光标位置。
+    captureEditorPosition(tab);
+    return;
   }
+  if (!viewerEl.value) return;
+  tab.scrollTop = viewerEl.value.scrollTop;
+  saveScroll(tab.path, viewerEl.value.scrollTop);
 }
 
 // ---- 编辑模式大纲：编辑器滚动上报顶部源码行 → 映射高亮 / 点击定位 ----
@@ -702,6 +733,9 @@ async function createNewFile() {
     tab.pendingScrollTop = 0;
     tab.pendingSourceLine = 0;
     tab.scrollTop = 0;
+    tab.editorLine = 0;
+    tab.editorAnchor = -1;
+    tab.editorHead = -1;
     pushRecent(path);
     activateTab(tab.id);
     errorMsg.value = "";
@@ -1177,11 +1211,32 @@ watch(isEditing, (editing) => {
 });
 
 // 切标签：清错误与查找高亮，恢复目录高亮
-watch(activeTabId, () => {
+watch(activeTabId, async (_newId, oldId) => {
+  // 出向标签是编辑态时先把它当前的视口行与光标记回去：部分激活路径（外部
+  // 变更确认、关闭其他标签）不经过 switchToTab，不会调 saveCurrentScroll。
+  const prev = tabs.value.find((x) => x.id === oldId);
+  if (prev) captureEditorPosition(prev);
+  // 阅读区 400ms 防抖的落盘定时器属于出向标签，别让它把像素位置写给入向标签
+  if (scrollSaveTimer !== null) {
+    window.clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = null;
+  }
   errorMsg.value = "";
   find.close();
   find.clearHighlights();
-  if (!activeTab.value?.isEditing) nextTick(onScroll);
+  const tab = activeTab.value;
+  if (!tab?.isEditing) {
+    nextTick(onScroll);
+    return;
+  }
+  // 编辑态标签：MarkdownEditor 带 :key="activeTabId"，每次切标签都会重建
+  // 实例（连带清空撤销栈，见 replaceDoc 的注释），新实例停在首行。所以要
+  // 等它挂载完成后，按离开时记住的视口行与光标位置还原，否则会跳回开头。
+  const line = tab.editorLine || 1;
+  await nextTick();
+  // 等待期间用户可能又切走 / 切回预览，避免误滚别的标签
+  if (activeTab.value?.id !== tab.id || !isEditing.value) return;
+  editorRef.value?.restorePosition(line, tab.editorAnchor, tab.editorHead);
 });
 
 let unlistenDrop: (() => void) | null = null;
@@ -1760,9 +1815,12 @@ watch(
             </button>
           </div>
         </div>
+        <!-- key 按标签重建编辑器：换文档必须重置撤销栈，否则在 B 里 Ctrl+Z
+             会还原成 A 的正文（连带把位置还原统一成「新实例 + 显式定位」） -->
         <MarkdownEditor
           v-else-if="isEditing"
           ref="editorRef"
+          :key="activeTabId"
           :model-value="draftContent"
           :theme="effectiveTheme"
           :current-file="currentFile"

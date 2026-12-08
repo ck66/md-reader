@@ -18,6 +18,7 @@ import {
   EditorSelection,
   EditorState,
   Prec,
+  Transaction,
   type ChangeSpec,
   type Extension,
   type SelectionRange,
@@ -286,42 +287,48 @@ function buildKeymap() {
   );
 }
 
-/** 创建 CodeMirror 实例（挂载时一次）。updateListener 负责内容同步与计数器调度。 */
+/**
+ * 编辑器扩展集合：创建实例与「整篇替换文档」时共用，保证两处配置不漂移。
+ * （updateListener 里读到的 emit / syncHeading 等都取自 setup 作用域。）
+ */
+function buildExtensions(): Extension[] {
+  return [
+    basicSetup,
+    drawSelection(),
+    markdown(),
+    search({ top: true }),
+    replacePanelTheme,
+    keymapCompartment.of(buildKeymap()),
+    keymap.of([indentWithTab, ...searchKeymap]),
+    themeCompartment.of(themeExtension()),
+    editableCompartment.of(editableExtension()),
+    EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) {
+        emit("update:modelValue", update.state.doc.toString());
+      }
+      if (update.docChanged || update.selectionSet) {
+        syncHeading();
+      }
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.transactions.length
+      ) {
+        scheduleSearchCounterUpdate(update.docChanged || update.selectionSet);
+      }
+    }),
+  ];
+}
+
+/** 创建 CodeMirror 实例（挂载时一次）。 */
 function createEditor() {
   if (!host.value) return;
   view = new EditorView({
     parent: host.value,
     state: EditorState.create({
       doc: props.modelValue,
-      extensions: [
-        basicSetup,
-        drawSelection(),
-        markdown(),
-        search({ top: true }),
-        replacePanelTheme,
-        keymapCompartment.of(buildKeymap()),
-        keymap.of([indentWithTab, ...searchKeymap]),
-        themeCompartment.of(themeExtension()),
-        editableCompartment.of(editableExtension()),
-        EditorView.lineWrapping,
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            emit("update:modelValue", update.state.doc.toString());
-          }
-          if (update.docChanged || update.selectionSet) {
-            syncHeading();
-          }
-          if (
-            update.docChanged ||
-            update.selectionSet ||
-            update.transactions.length
-          ) {
-            scheduleSearchCounterUpdate(
-              update.docChanged || update.selectionSet
-            );
-          }
-        }),
-      ],
+      extensions: buildExtensions(),
     }),
   });
   view.scrollDOM.addEventListener("scroll", onEditorScroll, { passive: true });
@@ -331,16 +338,22 @@ function createEditor() {
   emit("scroll-line", getTopVisibleLine());
 }
 
-/** 整体替换文档内容（外部 modelValue 变化时；会触发改动事件回流）。 */
+/**
+ * 整体替换文档内容（外部 modelValue 变化时，典型场景是切换标签）。
+ *
+ * 用 setState 重建状态，而不是 dispatch 一次全量 changes：后者会把「换成
+ * 另一篇文档」记进撤销栈——在 B 标签里按 Ctrl+Z 会还原成 A 的正文，接着
+ * 保存就把文件写坏（切换标签是换文档，不是一次可撤销的编辑动作）。
+ * 重建顺带把撤销栈/查找面板/折叠状态归零，也避免旧文档的历史映射到新文档。
+ */
 function replaceDoc(value: string) {
   if (!view) return;
-  view.dispatch({
-    changes: {
-      from: 0,
-      to: view.state.doc.length,
-      insert: value,
-    },
-  });
+  view.setState(
+    EditorState.create({ doc: value, extensions: buildExtensions() })
+  );
+  // setState 不产生事务，updateListener 不会回调，这里手动同步派生状态
+  syncHeading();
+  scheduleSearchCounterUpdate(true);
   emit("scroll-line", getTopVisibleLine());
 }
 
@@ -543,8 +556,45 @@ function scrollToLine(line: number) {
   view.dispatch({
     selection: { anchor: pos },
     effects: EditorView.scrollIntoView(pos, { y: "start" }),
+    // 纯定位动作，不进撤销栈
+    annotations: Transaction.addToHistory.of(false),
   });
   view.focus();
+}
+
+/** 当前选区（文档内绝对偏移）；供切标签/切模式时记录，恢复时还原光标。 */
+function getSelectionPos(): { anchor: number; head: number } {
+  if (!view) return { anchor: -1, head: -1 };
+  const { anchor, head } = view.state.selection.main;
+  return { anchor, head };
+}
+
+/**
+ * 恢复视口与光标：line 为视口顶部源码行，anchor/head 为文档内绝对偏移
+ * （-1 表示未记录，退化为把光标放到该行行首）。两者在同一次 dispatch
+ * 里完成，避免先滚到别处再跳回来的抖动。
+ *
+ * 刻意不调 focus()：切标签是用户主动点击/快捷键，抢焦点会打断后续操作；
+ * 而且聚焦时 CodeMirror 会把光标（可能在视口外）滚进可视区，抵消刚恢复
+ * 的视口位置。
+ */
+function restorePosition(line: number, anchor: number, head: number) {
+  if (!view) return;
+  const doc = view.state.doc;
+  const target = Math.min(Math.max(1, line), doc.lines);
+  const pos = doc.line(target).from;
+  const len = doc.length;
+  const clamp = (n: number) => Math.min(Math.max(0, n), len);
+  const selection =
+    anchor < 0 || head < 0
+      ? EditorSelection.cursor(pos)
+      : EditorSelection.single(clamp(anchor), clamp(head));
+  view.dispatch({
+    selection,
+    effects: EditorView.scrollIntoView(pos, { y: "start" }),
+    // 纯定位动作，不进撤销栈
+    annotations: Transaction.addToHistory.of(false),
+  });
 }
 
 // ---- 对外暴露的接口（App.vue 键盘分发使用）----
@@ -687,6 +737,8 @@ defineExpose({
   goToLine,
   getTopVisibleLine,
   scrollToLine,
+  getSelectionPos,
+  restorePosition,
 });
 </script>
 

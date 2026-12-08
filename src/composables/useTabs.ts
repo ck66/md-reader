@@ -6,6 +6,10 @@
  * - scrollTop：上次离开时的像素位置
  * - pendingHash / pendingScrollTop / pendingSourceLine：渲染完成后要跳到
  *   哪里（App.vue 的 onRendered 消费，优先级 hash > 源码行 > scrollTop）
+ * - editorLine / editorAnchor / editorHead：编辑态的视口顶部源码行与光标
+ *   选区。编辑器由 App.vue 用 :key="activeTabId" 按标签重建（换文档要重置
+ *   撤销栈），新实例停在首行、光标在开头，必须靠它们恢复，否则从编辑态
+ *   标签切走再切回会跳回文档开头。
  * 标签列表持久化到 localStorage（只存路径 + 活动路径，内容启动时重读）。
  */
 
@@ -29,6 +33,15 @@ export interface Tab {
   headings: Heading[];
   /** 上次离开时的阅读区滚动位置。 */
   scrollTop: number;
+  /**
+   * 上次离开时的编辑器顶部可见源码行（1-based，0 = 未记录）。
+   * 编辑器随标签切换被卸载重建（v-else-if 分支），新实例默认停在首行，
+   * 切回编辑态标签时必须按它重新定位，否则视口跳回文档开头。
+   */
+  editorLine: number;
+  /** 编辑器光标选区（文档内绝对偏移）；-1 = 未记录，恢复时落到视口首行行首。 */
+  editorAnchor: number;
+  editorHead: number;
   // 渲染完成后的滚动恢复指令（onRendered 消费并清零）
   pendingHash: string;
   pendingScrollTop: number;
@@ -78,6 +91,9 @@ function createTab(path: string): Tab {
     isEditing: false,
     headings: [],
     scrollTop: 0,
+    editorLine: 0,
+    editorAnchor: -1,
+    editorHead: -1,
     pendingHash: "",
     pendingScrollTop: 0,
     pendingSourceLine: 0,
